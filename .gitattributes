@@ -1,0 +1,5 @@
+# 制作：ChatGPT（Codex）｜任务：Inside the Backrooms 简中补译与校订
+* text=auto eol=lf
+*.ps1 text eol=crlf
+*.cmd text eol=crlf
+*.xml -text
