@@ -81,21 +81,24 @@ function Change($path,$before,$after) {
     } else { Write-Data $path $pool[$after] }
 }
 try {
-    Write-Host 'Inside the Backrooms | 简中补充包 v1.1.0 | Steam 27432716 | Windows x64'
+    Write-Host 'Inside the Backrooms | 简中补充包 v1.2.1 | Steam 27432716 | Windows x64'
     if (!$GameDir) { $GameDir = Find-Game }
     if ([string]::IsNullOrWhiteSpace($GameDir)) { throw '未选择目录。' }
     $rootDir = (Get-Item -LiteralPath $GameDir).FullName
     $data = Join-Path $rootDir 'Inside the Backrooms_Data'
     $saves = Join-Path $rootDir 'ITBZ-backup-27432716'
     $dllPath = Join-Path $data 'Plugins\x86_64\ITBZ.dll'
-    $dllHash = '7eafdb43f42c1beb0d420ef20dad002ab299a7c508fa398dff7de9ae0e0e1106'
-    $dllHashes = @($dllHash,'549131f95b7be174d685aaf877cc8983c20a178241ab9e7db9ea807ec04f27b3','8887b95e86d967ab8d6dced9dfd78e52511c4c1488b6dd2e2d68c276b9c17986')
+    $dllHash = '088f7ca1197476ae80f3ae1ae2c43e553c804bf7c15cd411752415d08561dd58'
+    $dllHashes = @($dllHash,'d48a0ece4559ab26322b8f1bd8eeba0b24db3679692e0845a400d4244e997cce','7eafdb43f42c1beb0d420ef20dad002ab299a7c508fa398dff7de9ae0e0e1106','549131f95b7be174d685aaf877cc8983c20a178241ab9e7db9ea807ec04f27b3','8887b95e86d967ab8d6dced9dfd78e52511c4c1488b6dd2e2d68c276b9c17986')
     $oldXml = 'ab29d29a670c6e871d7a32329f052f6dda83525f8b254d8650c9be1c8228a33d'
     $pool = @{}; $parts = @(
         @{path=$dllPath;src='absent';dst=$dllHash;allowed=$dllHashes},
         @{path=(Join-Path $rootDir $relative);bak=(Join-Path $rootDir 'ITB-Chinese-27432716.original.bak');src=$original;dst=$patched;allowed=@($oldXml)},
         @{path=(Join-Path $data 'level0');bak=(Join-Path $saves 'level0');src='585781e6f04b39cab080114cf4be7ba996a1c3aeef85f1e3b9791f0f3c1725c5';dst='9bd59b20ef3cfcfdb3cbde86b8bb1d2fc68ff7fca6073b9598dd6015c5a09c4e';allowed=@('e4765802235313aae010ac4b45a619ad4c0e59bc321662f72e2a6264554242f1')},
-        @{path=(Join-Path $data 'globalgamemanagers');bak=(Join-Path $saves 'globalgamemanagers');src='ab5f692c3b55f90496b2bd1efa513ac203e532f59ae69fcc75a3b1406cb0918c';dst='1a48470c7635536128ed01baacf878518a5b84eba85d73e8f88aba18eff60cb4';allowed=@()}
+        @{path=(Join-Path $data 'globalgamemanagers');bak=(Join-Path $saves 'globalgamemanagers');src='ab5f692c3b55f90496b2bd1efa513ac203e532f59ae69fcc75a3b1406cb0918c';dst='1a48470c7635536128ed01baacf878518a5b84eba85d73e8f88aba18eff60cb4';allowed=@()},
+        @{path=(Join-Path $data 'level1');bak=(Join-Path $saves 'level1');src='7d57d077077fb8b65ac5b4c514b2cd3bb5b031b2882dd3cf2887e3592068b932';dst='7b490e60f9819548542be2ad9a7562a744af8bf819d4e5de49b357e54c275a36';allowed=@();hudOffsets=@(1295424,1290040)},
+        @{path=(Join-Path $data 'level3');bak=(Join-Path $saves 'level3');src='2097280dd93e7581f8f391bb5f942e6859acde661c031220c0e82dddde6c1ec6';dst='b0e2634c082a9bf846639198ff84fbfed0623e7743a09c566aca66c111329903';allowed=@();hudOffsets=@(1265904,1240568)},
+        @{path=(Join-Path $data 'level4');bak=(Join-Path $saves 'level4');src='0eb881b5940f5a61af74472bd2d692a4eba8b692bec534b91a6955817a466729';dst='bfbcfd201a473c1a8fa85ea50f53bc3e67902efd1ea7f8288ce9f0eb66a6394d';allowed=@();hudOffsets=@(694864,669528)}
     )
     Write-Host "游戏目录：$rootDir"
     if (![IO.Directory]::Exists([IO.Path]::GetDirectoryName($dllPath))) { throw '找不到 x64 插件目录。' }
@@ -129,12 +132,30 @@ try {
         [BitConverter]::GetBytes([int]8).CopyTo($ggm,289680)
         [Text.Encoding]::ASCII.GetBytes('ITBZ.dll').CopyTo($ggm,289684)
         $pool[$parts[3].dst] = $ggm
+        # PlayersLobby / CustomModdedScene / GameCore 各有一份 PuzzleHintText 和 Close。
+        # 只换字体及材质的 pathID，保留各场景指向 sharedassets0 的 fileID (3 / 2 / 2)。
+        foreach ($part in $parts) {
+            if (!$part.hudOffsets) { continue }
+            $hud = $pool[$part.src].Clone()
+            foreach ($at in $part.hudOffsets) {
+                [BitConverter]::GetBytes([int64]14453).CopyTo($hud,$at+4)
+                [BitConverter]::GetBytes([int64]396).CopyTo($hud,$at+16)
+            }
+            $pool[$part.dst] = $hud
+        }
         foreach ($part in $parts) { if ((Hash-Bytes $pool[$part.dst]) -ne $part.dst) { throw "生成校验不符：$($part.path)" } }
+    }
+    # Migration from the separate local tool: do not overwrite unrelated level files.
+    if ($Action -ne 'Restore' -and [IO.Directory]::Exists((Join-Path $rootDir 'ITB-Level6-backup-27432716'))) {
+        if ((File-State (Join-Path $data 'level37')) -ne '701dd3561010c0001a842940ac3f6f5b794682f38ecaf435bf653cbc0041c4dc' -or
+            (File-State (Join-Path $data 'sharedassets37.assets')) -ne 'f88c141bfdd249f830804e26e35efa96226af4d59636af6d159db00a38b45e44') {
+            throw '检测到 Level 6 离线调光资源尚未还原。请先用独立调光器恢复本关原版，再使用内置工具箱。'
+        }
     }
     $pending = @($parts | Where-Object { $_.current -ne $_.goal })
     if ($Action -eq 'Validate') {
-        if (!$pending.Count) { Write-Host '已安装 v1.1.0，插件、三份资源和备份校验通过。' }
-        else { Write-Host '当前不是完整 v1.1.0；补丁可安装或升级。只读校验通过。' }
+        if (!$pending.Count) { Write-Host '已安装 v1.2.1，插件、六份资源和备份校验通过。' }
+        else { Write-Host '当前不是完整 v1.2.1；补丁可安装或升级。只读校验通过。' }
         exit 0
     }
     if (!$pending.Count) { Write-Host '文件已是目标版本，无需重复操作。'; exit 0 }
@@ -163,5 +184,5 @@ try {
         throw $reason
     }
     if ($Action -eq 'Restore') { Write-Host '已还原原版，备份保留在游戏目录。' }
-    else { Write-Host '安装成功！请在游戏中选择中文，检查开场和创建房间界面。' }
+    else { Write-Host '安装成功！中文补丁已就绪。按 Ins 打开或收起工具箱，用鼠标开关、调节画面。默认关闭。' }
 } catch { Write-Host ('操作未完成：' + $_.Exception.Message) -ForegroundColor Red; exit 1 }

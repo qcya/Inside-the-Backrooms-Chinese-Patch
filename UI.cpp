@@ -9,6 +9,7 @@
 #include <cwctype>
 #include <algorithm>
 #include "Words.h"
+#include "Level6State.h"
 using P=void*;
 using S=std::wstring;
 namespace {
@@ -79,7 +80,13 @@ void warmSort(){
   }
  }
 }
+#include "Level6.h"
+#include "GlobalTone.h"
+#include "ToolsPanel.h"
+#include "ToolRuntime.h"
 void tick(){static bool ready=false;static int frames=0;if(!ready){if(++frames<50)return;ready=init();if(!ready)return;}
+ if(!thread_current())return;
+ try {toolruntime::update(GetTickCount64());} catch(...) {toolruntime::close(false);}
  static ULONGLONG nextScene=0;static bool inMenu=true,warmed=false;const auto now=GetTickCount64();
  if(activeScene&&sceneIndex&&now>=nextScene){
   nextScene=now+450;auto scene=call(activeScene);auto idx=scene?call(sceneIndex,object_unbox(scene)):nullptr;
@@ -123,4 +130,4 @@ void tick(){static bool ready=false;static int frames=0;if(!ready){if(++frames<5
 void CALLBACK timer(HWND,UINT,UINT_PTR id,DWORD){if(busy||id!=timerId)return;busy=true;try{tick();}catch(...){KillTimer(NULL,timerId);timerId=0;}busy=false;}
 }
 extern "C" __declspec(dllexport) void UnityPluginLoad(void*){logline(L"ITB Chinese UI loaded");timerId=SetTimer(NULL,0,16,timer);}
-extern "C" __declspec(dllexport) void UnityPluginUnload(){if(timerId)KillTimer(NULL,timerId);timerId=0;}
+extern "C" __declspec(dllexport) void UnityPluginUnload(){if(timerId)KillTimer(NULL,timerId);timerId=0;tools::release();light6::current={};}

@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import re
+import struct
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -27,7 +28,16 @@ def verify(game):
     raw = (src if src.exists() else game / LANG / 'Chinese.xml').read_bytes()
     base = game / 'ITBZ-backup-27432716'
     resources = {k: ((base/k) if (base/k).exists() else game/LANG.parts[0]/k).read_bytes()
-                 for k in ('level0', 'globalgamemanagers')}
+                 for k in ('level0', 'globalgamemanagers', 'level1', 'level3', 'level4')}
+    # Scene numbers are build indices, not campaign stages. Discover every built-in hint UI.
+    marker = struct.pack('<I', 14) + b'PuzzleHintText'
+    present = {}
+    for i in range(39):
+        name = f'level{i}'
+        count = (game/LANG.parts[0]/name).read_bytes().count(marker)
+        if count:
+            present[name] = count
+    check(present == {'level1': 1, 'level3': 1, 'level4': 1}, f'Unexpected hint UI: {present}')
     check(hashlib.sha256(raw).hexdigest() == SOURCE, 'Need the unmodified Chinese XML for Build 27432716')
     # The English reference contains a control reference invalid in XML 1.0.
     english = ET.fromstring((game / LANG / 'English.xml').read_bytes().replace(b'&#x3;', b'\n'))
@@ -84,6 +94,43 @@ def verify(game):
         run('Install')
         check(xml.read_bytes() == expected and bak.read_bytes() == raw, 'Install mismatch')
         check(dll.read_bytes() == (ROOT/'ITBZ.dll').read_bytes(), 'Wrong UI plugin')
+        huds = {}
+        for scene, ref, hint, close, old_font, old_mat in [
+            ('level1', 3, 1295424, 1290040, 14380, 369),  # PlayersLobby
+            ('level3', 2, 1265904, 1240568, 14455, 18),  # CustomModdedScene
+            ('level4', 2, 694864, 669528, 14455, 18),    # GameCore
+        ]:
+            hud = bytearray(resources[scene])
+            for offset, font, material in [(hint, 14446, 20), (close, old_font, old_mat)]:
+                check(struct.unpack_from('<iqiq', hud, offset) == (ref, font, ref, material), scene + ' original font pair')
+                struct.pack_into('<iqiq', hud, offset, ref, 14453, ref, 396)
+            huds[scene] = hud
+            check((data/scene).read_bytes() == hud, scene + ' unexpected changes outside HUD pairs')
+        check(new.findtext('mirrorbroken_msh') == '一面镜子破碎了...', 'Mirror hint')
+        check('<color=red>断线钳</color>' in new.findtext('lock_cut_msg'), 'Lock hint markup')
+        check(new.findtext('fuse_puzzle_hint') == '保险丝装齐了，可以合闸了。', 'Fuse box hint')
+        for version, reset in [('v1.1.0', tuple(huds)), ('v1.1.1', ('level3', 'level4'))]:
+            for scene in reset:
+                (data/scene).write_bytes(resources[scene])
+                (dest/'ITBZ-backup-27432716'/scene).unlink()
+            run('Install')
+            check(all((data/k).read_bytes() == v for k, v in huds.items()), 'Upgrade from ' + version)
+        # Optional local fixture for upgrades; no older binary is bundled in the distribution.
+        legacy = os.environ.get('ITB_PREVIOUS_DLL')
+        if legacy:
+            previous = Path(legacy).read_bytes()
+            check(hashlib.sha256(previous).hexdigest() in ('d48a0ece4559ab26322b8f1bd8eeba0b24db3679692e0845a400d4244e997cce',
+                '7eafdb43f42c1beb0d420ef20dad002ab299a7c508fa398dff7de9ae0e0e1106'), 'Legacy plugin')
+            dll.write_bytes(previous)
+            old_light = dest/'ITB-Level6-backup-27432716'
+            old_light.mkdir()
+            run('Install', False)
+            check(dll.read_bytes() == previous, 'Offline lighting conflict')
+            old_light.rmdir()
+            run('Install')
+            check(dll.read_bytes() == (ROOT/'ITBZ.dll').read_bytes(), 'previous DLL migration')
+            print('PASS: offline conflict and previous plugin upgrade', flush=True)
+        print('PASS: 39 scenes, 3 HUD pairs of controls, v1.1.0 and v1.1.1 upgrades', flush=True)
         for k in resources:
             check((dest/'ITBZ-backup-27432716'/k).read_bytes() == resources[k], 'Backup ' + k)
         run('Install')
@@ -93,6 +140,11 @@ def verify(game):
         run('Restore')
         check(xml.read_bytes() == raw and bak.read_bytes() == raw and not dll.exists(), 'Restore mismatch')
         check(all((data/k).read_bytes() == v for k,v in resources.items()), 'Resource restore')
+        for scene in huds:
+            (data/scene).write_bytes(b'unknown scene')
+            run('Install', False)
+            check(not dll.exists() and xml.read_bytes() == raw and (data/scene).read_bytes() == b'unknown scene', 'Unknown ' + scene)
+            (data/scene).write_bytes(resources[scene])
         dll.write_bytes(b'other plugin')
         run('Install', False)
         check(dll.read_bytes() == b'other plugin' and xml.read_bytes()==raw, 'Foreign plugin overwritten')
