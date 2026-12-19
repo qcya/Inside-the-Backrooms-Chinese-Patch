@@ -34,7 +34,8 @@ SHA-256，均指游戏中的 `Chinese.xml`，不是压缩包：
 
 ```text
 原版 9264346e585003160c62e82124283807f9cbf63672879af576c977f6c5e629b5
-补丁 ab29d29a670c6e871d7a32329f052f6dda83525f8b254d8650c9be1c8228a33d
+v1.0.0 ab29d29a670c6e871d7a32329f052f6dda83525f8b254d8650c9be1c8228a33d
+v1.1.0 098c08b175c43aee7db279cc5b144bb5efbff921ea76f450cf3127eaba291805
 ```
 
 对照程序只在内存中把英文参考表里不符合 XML 1.0 的 `&#x3;` 替换为换行。高亮标签沿用可用的 `<color=red>`，不照搬英文的 `<color=#red>`。同名的 `full_item_message`、`gift_missing_title`、`gift_missing_note` 各有两处，这三组原文均未改动。也请实际游玩时留意纸条末行是否被截、颜色是否还在、姓名与后一句字幕能否对上。

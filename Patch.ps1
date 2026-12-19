@@ -6,7 +6,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $original = '9264346e585003160c62e82124283807f9cbf63672879af576c977f6c5e629b5'
-$patched  = 'ab29d29a670c6e871d7a32329f052f6dda83525f8b254d8650c9be1c8228a33d'
+$patched  = '098c08b175c43aee7db279cc5b144bb5efbff921ea76f450cf3127eaba291805'
 $relative = 'Inside the Backrooms_Data\StreamingAssets\Languages\Chinese.xml'
 $utf8 = [Text.UTF8Encoding]::new($true, $true)
 function Hash-Bytes([byte[]]$Data) {
@@ -43,7 +43,7 @@ function Make-Patch([byte[]]$Bytes) {
         if ($entry.Name -notmatch '^[a-zA-Z0-9_]+$' -or [string]::IsNullOrWhiteSpace($entry.Value)) { throw '词条无效。' }
         $dict.Add($entry.Name, $entry.Value.Replace("`r`n","`n").Replace("`n","`r`n"))
     }
-    if ($dict.Count -ne 99) { throw '补丁词条数不符，请重新下载完整压缩包。' }
+    if ($dict.Count -ne 106) { throw '补丁词条数不符，请重新下载完整压缩包。' }
     $rx = [regex]'(?s)<([A-Za-z0-9_]+)>(.*?)</\1>'
     $text = $rx.Replace($text, [Text.RegularExpressions.MatchEvaluator]{ param($m)
         $key = $m.Groups[1].Value
@@ -51,55 +51,117 @@ function Make-Patch([byte[]]$Bytes) {
         $value = $dict[$key].Replace('&','&amp;').Replace('<','&lt;').Replace('>','&gt;')
         return "<$key>$value</$key>"
     })
+    foreach ($key in @('brightness_info','vsync','fov')) {
+        $text = $text.Replace('</Language>',"  <$key>" + [Security.SecurityElement]::Escape($dict[$key]) + "</$key>`r`n</Language>")
+    }
     $out = $utf8.GetBytes($text)
     if ((Hash-Bytes $out) -ne $patched) { throw '生成结果校验失败，未写入。请检查补丁文件是否完整。' }
     return ,$out
 }
+# 制作：ChatGPT（Codex）｜任务：支持语言表和菜单资源的校验、升级与还原
+function Write-Data($path,[byte[]]$bytes) {
+    $tmp = $path + '.ITBZ-' + [guid]::NewGuid().ToString('N') + '.tmp'
+    try {
+        [IO.File]::WriteAllBytes($tmp,$bytes)
+        if ((Hash-File $tmp) -ne (Hash-Bytes $bytes)) { throw '临时文件校验失败' }
+        if ([IO.File]::Exists($path)) { [IO.File]::Replace($tmp,$path,[NullString]::Value) }
+        else { [IO.File]::Move($tmp,$path) }
+    } finally { if ([IO.File]::Exists($tmp)) { [IO.File]::Delete($tmp) } }
+}
+function File-State($path) {
+    if ([IO.Directory]::Exists($path)) { throw "路径被占用：$path" }
+    if (![IO.File]::Exists($path)) { return 'absent' }
+    return Hash-File $path
+}
+function Change($path,$before,$after) {
+    if ((File-State $path) -ne $before) { throw "文件已变化：$path" }
+    if ($after -eq 'absent') {
+        if ($path -ne $dllPath -or $before -notin $dllHashes) { throw '不删除未识别的文件。' }
+        [IO.File]::Delete($path)
+    } else { Write-Data $path $pool[$after] }
+}
 try {
-    Write-Host 'Inside the Backrooms | 简中修正补丁 v1.0.0 | Steam 27432716'
+    Write-Host 'Inside the Backrooms | 简中补充包 v1.1.0 | Steam 27432716 | Windows x64'
     if (!$GameDir) { $GameDir = Find-Game }
     if ([string]::IsNullOrWhiteSpace($GameDir)) { throw '未选择目录。' }
     $rootDir = (Get-Item -LiteralPath $GameDir).FullName
-    $target = [IO.Path]::Combine($rootDir,$relative)
-    $backup = [IO.Path]::Combine($rootDir,'ITB-Chinese-27432716.original.bak')
-    if (![IO.File]::Exists($target)) { throw "未找到语言文件：$target" }
-    Write-Host "目标：$target"
-    $bytes = [IO.File]::ReadAllBytes($target)
-    $current = Hash-Bytes $bytes
-    if ($current -notin @($original,$patched)) { throw "语言文件不匹配，可能更新过或已装其他补丁。为保护现有内容，拒绝覆盖。SHA-256: $current" }
-    $hasBackup = [IO.File]::Exists($backup)
-    if ($hasBackup -and (Hash-File $backup) -ne $original) { throw "发现内容不符的同名备份，请先妥善保管：$backup" }
-    if ($Action -eq 'Validate') {
-        if ($current -eq $original) { $null = Make-Patch $bytes; Write-Host '原版匹配，补丁试生成通过。未写入游戏目录。' }
-        else {
-            if (!$hasBackup) { throw '补丁已生效，但原版备份缺失。请用 Steam 验证文件完整性恢复原版。' }
-            $null = Make-Patch ([IO.File]::ReadAllBytes($backup)); Write-Host '补丁和原版备份均已通过校验。'
+    $data = Join-Path $rootDir 'Inside the Backrooms_Data'
+    $saves = Join-Path $rootDir 'ITBZ-backup-27432716'
+    $dllPath = Join-Path $data 'Plugins\x86_64\ITBZ.dll'
+    $dllHash = '7eafdb43f42c1beb0d420ef20dad002ab299a7c508fa398dff7de9ae0e0e1106'
+    $dllHashes = @($dllHash,'549131f95b7be174d685aaf877cc8983c20a178241ab9e7db9ea807ec04f27b3','8887b95e86d967ab8d6dced9dfd78e52511c4c1488b6dd2e2d68c276b9c17986')
+    $oldXml = 'ab29d29a670c6e871d7a32329f052f6dda83525f8b254d8650c9be1c8228a33d'
+    $pool = @{}; $parts = @(
+        @{path=$dllPath;src='absent';dst=$dllHash;allowed=$dllHashes},
+        @{path=(Join-Path $rootDir $relative);bak=(Join-Path $rootDir 'ITB-Chinese-27432716.original.bak');src=$original;dst=$patched;allowed=@($oldXml)},
+        @{path=(Join-Path $data 'level0');bak=(Join-Path $saves 'level0');src='585781e6f04b39cab080114cf4be7ba996a1c3aeef85f1e3b9791f0f3c1725c5';dst='9bd59b20ef3cfcfdb3cbde86b8bb1d2fc68ff7fca6073b9598dd6015c5a09c4e';allowed=@('e4765802235313aae010ac4b45a619ad4c0e59bc321662f72e2a6264554242f1')},
+        @{path=(Join-Path $data 'globalgamemanagers');bak=(Join-Path $saves 'globalgamemanagers');src='ab5f692c3b55f90496b2bd1efa513ac203e532f59ae69fcc75a3b1406cb0918c';dst='1a48470c7635536128ed01baacf878518a5b84eba85d73e8f88aba18eff60cb4';allowed=@()}
+    )
+    Write-Host "游戏目录：$rootDir"
+    if (![IO.Directory]::Exists([IO.Path]::GetDirectoryName($dllPath))) { throw '找不到 x64 插件目录。' }
+    foreach ($part in $parts) {
+        $h = File-State $part.path; $part.current = $h
+        if ($h -ne $part.src -and $h -ne $part.dst -and $h -notin $part.allowed) { throw "文件版本不符，拒绝覆盖：$($part.path)" }
+        if ($h -ne 'absent') { $pool[$h] = [IO.File]::ReadAllBytes($part.path) }
+        if ($part.bak) {
+            $bh = File-State $part.bak
+            if ($bh -eq $part.src) { $pool[$bh] = [IO.File]::ReadAllBytes($part.bak) }
+            elseif ($bh -ne 'absent' -or $h -ne $part.src) { throw "备份缺失或不匹配：$($part.bak)" }
+            if ((Hash-Bytes $pool[$part.src]) -ne $part.src) { throw '原始资源已变化。' }
         }
+        $part.goal = if ($Action -eq 'Restore') { $part.src } else { $part.dst }
+    }
+    if ($Action -ne 'Restore') {
+        $pool[$dllHash] = [IO.File]::ReadAllBytes((Join-Path $PSScriptRoot 'ITBZ.dll'))
+        $pool[$patched] = Make-Patch $pool[$original]
+        $scene = $pool[$parts[2].src].Clone()
+        # Save Info 和 Status：只修改内置中文字体、配套材质的 pathID。
+        foreach ($at in @(1538872,1527020)) {
+            [BitConverter]::GetBytes([int64]14453).CopyTo($scene,$at+4)
+            [BitConverter]::GetBytes([int64]396).CopyTo($scene,$at+16)
+        }
+        $pool[$parts[2].dst] = $scene
+        # BuildSettings.preloadedPlugins：使用紧随对象后的 12 字节空隙，不改其它对象偏移。
+        $ggm = $pool[$parts[3].src].Clone()
+        [Array]::Copy($ggm,289680,$ggm,289692,132)
+        [BitConverter]::GetBytes([int]2960).CopyTo($ggm,812)
+        [BitConverter]::GetBytes([int]1).CopyTo($ggm,289676)
+        [BitConverter]::GetBytes([int]8).CopyTo($ggm,289680)
+        [Text.Encoding]::ASCII.GetBytes('ITBZ.dll').CopyTo($ggm,289684)
+        $pool[$parts[3].dst] = $ggm
+        foreach ($part in $parts) { if ((Hash-Bytes $pool[$part.dst]) -ne $part.dst) { throw "生成校验不符：$($part.path)" } }
+    }
+    $pending = @($parts | Where-Object { $_.current -ne $_.goal })
+    if ($Action -eq 'Validate') {
+        if (!$pending.Count) { Write-Host '已安装 v1.1.0，插件、三份资源和备份校验通过。' }
+        else { Write-Host '当前不是完整 v1.1.0；补丁可安装或升级。只读校验通过。' }
         exit 0
     }
-    if ($Action -eq 'Restore' -and $current -eq $original) { Write-Host '已是原版，无需还原。'; exit 0 }
-    if ($Action -eq 'Install' -and $current -eq $patched) {
-        if (!$hasBackup) { throw '已安装，但缺少备份。请用 Steam 验证文件完整性后再安装。' }
-        Write-Host '已安装，不重复写入。'; exit 0
-    }
-    if (Get-Process -Name 'Inside the Backrooms' -ErrorAction SilentlyContinue) { throw '请退出游戏后重试。' }
-    if ($Action -eq 'Restore') {
-        if (!$hasBackup) { throw '备份缺失。请用 Steam 验证文件完整性恢复原版。' }
-        if ((Hash-File $target) -ne $patched) { throw '检测到外部改动，已停止。' }
-        [IO.File]::Replace($backup,$target,[NullString]::Value)
-        if ((Hash-File $target) -ne $original) { throw '还原后校验失败，请使用 Steam 验证游戏文件完整性。' }
-        Write-Host '已还原原版简中，SHA-256 校验通过。'; exit 0
-    }
-    $result = Make-Patch $bytes
-    $tmp = [IO.Path]::Combine($rootDir, 'ITB-' + [Guid]::NewGuid().ToString('N') + '.tmp')
-    $stream = [IO.File]::Open($tmp,'CreateNew','Write','None')
+    if (!$pending.Count) { Write-Host '文件已是目标版本，无需重复操作。'; exit 0 }
+    if (Get-Process 'Inside the Backrooms' -ErrorAction SilentlyContinue) { throw '请先退出游戏。' }
+    if ($Action -eq 'Install') {
+        $null = [IO.Directory]::CreateDirectory($saves)
+        foreach ($part in $parts) {
+            if (!$part.bak) { continue }
+            if (![IO.File]::Exists($part.bak)) { [IO.File]::Copy($part.path,$part.bak,$false) }
+            if ((File-State $part.bak) -ne $part.src) { throw "备份失败：$($part.bak)" }
+        }
+    } else { [Array]::Reverse($pending) }
+    $done = [Collections.Stack]::new()
     try {
-        try { $stream.Write($result,0,$result.Length); $stream.Flush($true) } finally { $stream.Dispose() }
-        if ((Hash-File $tmp) -ne $patched -or (Hash-File $target) -ne $original) { throw '文件状态有变化，已停止。' }
-        if (!$hasBackup) { [IO.File]::Copy($target,$backup,$false) }
-        if ((Hash-File $backup) -ne $original) { throw '原版备份校验失败。' }
-        [IO.File]::Replace($tmp,$target,[NullString]::Value)
-    } finally { if ([IO.File]::Exists($tmp)) { [IO.File]::Delete($tmp) } }
-    if ((Hash-File $target) -ne $patched) { throw "写入后校验失败，请保留备份：$backup" }
-    Write-Host "安装成功！请在游戏中选择中文。`n原版备份：$backup"
+        foreach ($part in $pending) {
+            Change $part.path $part.current $part.goal
+            $done.Push($part)
+            if ((File-State $part.path) -ne $part.goal) { throw "写入校验失败：$($part.path)" }
+        }
+    } catch {
+        $reason = $_.Exception.Message
+        while ($done.Count) {
+            $part = $done.Pop()
+            try { Change $part.path $part.goal $part.current } catch { Write-Warning "自动回退失败：$($part.path)，请保留备份。" }
+        }
+        throw $reason
+    }
+    if ($Action -eq 'Restore') { Write-Host '已还原原版，备份保留在游戏目录。' }
+    else { Write-Host '安装成功！请在游戏中选择中文，检查开场和创建房间界面。' }
 } catch { Write-Host ('操作未完成：' + $_.Exception.Message) -ForegroundColor Red; exit 1 }

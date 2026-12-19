@@ -2,10 +2,12 @@
 
 制作：ChatGPT（Codex）｜任务：Inside the Backrooms 简中补译与校订
 
-每组列出修改原因和对应语言键。未列出的键保留原译。含谜题提示。
+v1.1.0 另在 `Words.h` 中列出菜单词汇，包括建房、工坊、设置与实体。固定标签在菜单加载时预处理，动态标签按面板路径匹配；房主存档说明和搜索状态改用内置 Noto Sans SC 字体及材质。下表仅列出语言表差量，含谜题提示。
 
 | 修正依据 | 键名 |
 |---|---|
+| 补全开场动作提示；改为游戏设置、实体和排序方式 | `press_any_key`、`game_summary`、`entities`、`filter_by` |
+| 新增亮度说明、垂直同步和视野角度 | `brightness_info`、`vsync`、`fov` |
 | 还原缺失的受伤疗伤提示 | `almond_water_note` |
 | 原译仅有说明标题；参考西语和法语补全物品用途 | `art_room_key_info`、`pipe_info` |
 | 同一药品的提示与背包名称对齐 | `calming_pills` |

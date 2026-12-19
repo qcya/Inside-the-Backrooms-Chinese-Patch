@@ -14,7 +14,7 @@ from xml.sax.saxutils import escape
 ROOT = Path(__file__).resolve().parent
 LANG = Path('Inside the Backrooms_Data/StreamingAssets/Languages')
 SOURCE = '9264346e585003160c62e82124283807f9cbf63672879af576c977f6c5e629b5'
-TARGET = 'ab29d29a670c6e871d7a32329f052f6dda83525f8b254d8650c9be1c8228a33d'
+TARGET = '098c08b175c43aee7db279cc5b144bb5efbff921ea76f450cf3127eaba291805'
 
 
 def check(ok, message):
@@ -23,23 +23,30 @@ def check(ok, message):
 
 
 def verify(game):
-    raw = (game / LANG / 'Chinese.xml').read_bytes()
+    src = game / 'ITB-Chinese-27432716.original.bak'
+    raw = (src if src.exists() else game / LANG / 'Chinese.xml').read_bytes()
+    base = game / 'ITBZ-backup-27432716'
+    resources = {k: ((base/k) if (base/k).exists() else game/LANG.parts[0]/k).read_bytes()
+                 for k in ('level0', 'globalgamemanagers')}
     check(hashlib.sha256(raw).hexdigest() == SOURCE, 'Need the unmodified Chinese XML for Build 27432716')
     # The English reference contains a control reference invalid in XML 1.0.
     english = ET.fromstring((game / LANG / 'English.xml').read_bytes().replace(b'&#x3;', b'\n'))
     chinese = ET.fromstring(raw)
     check(len(chinese) == len(english) == 760, 'Unexpected node count')
     patch = json.loads((ROOT / 'translations.json').read_text(encoding='utf-8-sig'))
-    check(len(patch) == 99 and set(patch) <= {n.tag for n in chinese}, 'Unexpected keys')
+    extra = ['brightness_info', 'vsync', 'fov']
+    check(len(patch) == 106 and set(patch) - {n.tag for n in chinese} == set(extra), 'Unexpected keys')
     text = raw.decode('utf-8-sig')
     for key, value in patch.items():
         replacement = escape(value).replace('\n', '\r\n')
         text = re.sub(f'<{re.escape(key)}>.*?</{re.escape(key)}>',
                       lambda _: f'<{key}>{replacement}</{key}>', text, flags=re.S)
+    for k in extra:
+        text = text.replace('</Language>', f'  <{k}>{escape(patch[k])}</{k}>\r\n</Language>')
     expected = text.encode('utf-8-sig')
     check(hashlib.sha256(expected).hexdigest() == TARGET, 'Output hash changed')
     new = ET.fromstring(expected)
-    check(len(new) == 760 and new.attrib == chinese.attrib, 'Changed structure')
+    check(len(new) == 763 and new.attrib == chinese.attrib, 'Changed structure')
     changed = 0
     for en, old, node in zip(english, chinese, new):
         key = en.tag
@@ -50,7 +57,7 @@ def verify(game):
         check(tokens(en.text) == tokens(node.text), f'Format: {key}')
         tags = lambda s: re.findall(r'</?(?:color|b)\b[^>]*>', s)
         check(tags(en.text.replace('<color=#red>', '<color=red>')) == tags(node.text), f'Markup: {key}')
-    check(changed == 99, 'Unexpected number of changed nodes')
+    check(changed == 103, 'Unexpected number of changed nodes')
     for marker in ('cd Disk01', '-start backup', 'ETX-121', 'ETX-103', 'BAU-152', 'EXT-118', 'EXP-118'):
         check(marker in text, marker)
     check(new.findtext('morse_code_info').splitlines()[1:] == english.findtext('morse_code_info').splitlines()[1:], 'Morse code')
@@ -66,17 +73,35 @@ def verify(game):
                                    env=dict(os.environ, ITB_NO_PAUSE='1'), stdin=subprocess.DEVNULL)
             check(code == (0 if ok else 1), f'{action} returned {code}')
 
+        data = dest / LANG.parts[0]
+        dll = data / 'Plugins/x86_64/ITBZ.dll'
+        dll.parent.mkdir(parents=True)
+        for k, b in resources.items():
+            (data/k).write_bytes(b)
         xml.write_bytes(raw)
         run('Validate')
         check(xml.read_bytes() == raw and not bak.exists(), 'Validate wrote data')
         run('Install')
         check(xml.read_bytes() == expected and bak.read_bytes() == raw, 'Install mismatch')
+        check(dll.read_bytes() == (ROOT/'ITBZ.dll').read_bytes(), 'Wrong UI plugin')
+        for k in resources:
+            check((dest/'ITBZ-backup-27432716'/k).read_bytes() == resources[k], 'Backup ' + k)
         run('Install')
         run('Validate')
         check(xml.read_bytes() == expected and bak.read_bytes() == raw, 'Reinstall mismatch')
         run('Restore')
         run('Restore')
-        check(xml.read_bytes() == raw and not bak.exists(), 'Restore mismatch')
+        check(xml.read_bytes() == raw and bak.read_bytes() == raw and not dll.exists(), 'Restore mismatch')
+        check(all((data/k).read_bytes() == v for k,v in resources.items()), 'Resource restore')
+        dll.write_bytes(b'other plugin')
+        run('Install', False)
+        check(dll.read_bytes() == b'other plugin' and xml.read_bytes()==raw, 'Foreign plugin overwritten')
+        dll.unlink()
+        (data/'level0').write_bytes(b'new build')
+        run('Install', False)
+        check(not dll.exists() and xml.read_bytes()==raw, 'Partial install')
+        (data/'level0').write_bytes(resources['level0'])
+        bak.unlink()
         print('Negative tests: the next four commands MUST refuse to write.', flush=True)
         xml.write_bytes(raw + b' ')
         run('Install', False)
